@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Кинематика Pro: Лаборатория 8 класса</title>
+    <style>
+        :root { --gold: #00f2ff; --bg: #0a0e14; --liquid-color: #00ff88; }
+        body { background: var(--bg); color: white; font-family: 'Segoe UI', sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; overflow: hidden; touch-action: manipulation; }
+        #game-container { width: 95%; max-width: 450px; background: #16213e; border: 2px solid var(--gold); border-radius: 20px; padding: 25px; text-align: center; position: relative; box-shadow: 0 0 30px rgba(0, 242, 255, 0.2); }
+        .level-badge { background: var(--gold); color: black; padding: 6px 18px; border-radius: 20px; font-weight: bold; margin-bottom: 15px; display: inline-block; font-size: 0.85rem; text-transform: uppercase; }
+        .stats { display: flex; justify-content: space-between; font-weight: bold; color: var(--gold); margin-bottom: 15px; font-size: 0.95rem; }
+        .flask { width: 80px; height: 100px; background: rgba(255,255,255,0.05); margin: 10px auto; border-radius: 5px 5px 40px 40px; border: 3px solid #fff; position: relative; overflow: hidden; }
+        .liquid { position: absolute; bottom: 0; width: 100%; background: var(--liquid-color); transition: height 0.6s ease; height: 0%; box-shadow: 0 0 15px var(--liquid-color); }
+        .problem { font-size: 1.1rem; margin: 20px 0; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.5; }
+        .problem-formula { font-weight: bold; color: var(--gold); margin-top: 10px; font-size: 1.1rem; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 10px; width: 100%; }
+        input { width: 80%; height: 55px; background: #0f3460; border: 2px solid var(--gold); color: white; font-size: 1.8rem; text-align: center; border-radius: 12px; outline: none; margin: 15px 0; }
+        input:focus { border-color: #fff; box-shadow: 0 0 20px var(--gold); }
+        button { width: 100%; padding: 16px; background: var(--gold); color: #000; border: none; font-weight: bold; font-size: 1.1rem; border-radius: 12px; cursor: pointer; transition: 0.3s; }
+        button:active { transform: scale(0.97); }
+        .shop-area { display: flex; gap: 10px; margin-top: 20px; }
+        .hint-btn { padding: 12px; font-size: 0.75rem; background: #1b264f; color: var(--gold); border: 1px solid var(--gold); flex: 1; }
+        #message { height: 30px; margin-top: 15px; font-weight: bold; font-size: 0.95rem; }
+        .shake { animation: shake 0.4s; }
+        @keyframes shake { 0%, 100% {transform: translateX(0);} 25% {transform: translateX(-10px);} 75% {transform: translateX(10px);} }
+        .flask-full { animation: glow 1.5s infinite alternate; }
+        @keyframes glow { from { box-shadow: 0 0 10px var(--gold); } to { box-shadow: 0 0 30px var(--gold); transform: scale(1.05); } }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="level-name" class="level-badge">Уровень 1: Равномерное движение</div>
+    <div class="stats">
+        <span>Очки: <span id="score">0</span></span>
+        <span>Энергия: <span id="timer">120</span>с</span>
+    </div>
+    <div id="flask-box" class="flask"><div id="liquid" class="liquid"></div></div>
+    
+    <div id="problem" class="problem">
+        <div id="p-text">Загрузка...</div>
+        <div id="p-form" class="problem-formula"></div>
+    </div>
+
+    <input type="number" id="ans" placeholder="Ответ" step="0.01" inputmode="decimal">
+    
+    <button id="main-btn" onclick="handleButtonClick()">Проверить расчеты</button>
+    
+    <div class="shop-area">
+        <button id="btn-hint" class="hint-btn" onclick="useHint()">ПОДСКАЗКА (-40с)</button>
+        <button id="btn-skip" class="hint-btn" onclick="skipTask()">ПРОПУСТИТЬ (-70с)</button>
+    </div>
+
+    <div id="message"></div>
+</div>
+
+<script>
+    let score = 0;
+    let solvedInEpisode = 0;
+    const tasksPerEpisode = 7;
+    let timeLeft = 120;
+    let currentTask = {};
+    let episode = 1;
+    let gameActive = true;
+    let waitingForNext = false;
+    let solvedHistory = new Set();
+
+    const taskBank = {
+        1: {
+            generate: () => {
+                const t = (Math.random() * 5 + 2).toFixed(1);
+                const v = (Math.random() * 12 + 4).toFixed(1);
+                const s = (v * t).toFixed(2);
+                return { q: `Тело прошло ${s} м за ${t} с. Найдите скорость.`, a: parseFloat(v), unit: "м/с (окр. до 1 знака)" };
+            }
+        },
+        2: {
+            generate: () => {
+                const pairs = [{k:36,m:10}, {k:54,m:15}, {k:72,m:20}, {k:90,m:25}, {k:108,m:30}, {k:126,m:35}];
+                const res = pairs[Math.floor(Math.random()*pairs.length)];
+                return Math.random() > 0.5 ? 
+                    { q: `Переведите скорость ${res.k} км/ч в метры в секунду.`, a: res.m, unit: "м/с" } :
+                    { q: `Переведите скорость ${res.m} м/с в километры в час.`, a: res.k, unit: "км/ч" };
+            }
+        },
+        3: {
+            generate: () => {
+                const mins = [12, 15, 20, 30, 45][Math.floor(Math.random()*5)];
+                const v = (Math.floor(Math.random()*4)+3)*10;
+                const s = (v * (mins/60)).toFixed(1);
+                return { q: `Автомобиль едет со скоростью ${v} км/ч. Какой путь (км) он пройдет за ${mins} мин?`, a: parseFloat(s), unit: "км" };
+            }
+        },
+        4: {
+            generate: () => {
+                const a = (Math.random()*1.5 + 0.4).toFixed(1);
+                const t = Math.floor(Math.random()*5)+3;
+                const s = (0.5 * a * t * t).toFixed(1);
+                return { q: `Двигаясь из покоя с ускорением ${a} м/с², какой путь (м) пройдет тело за ${t} с?`, a: parseFloat(s), unit: "м" };
+            }
+        },
+        5: {
+            generate: () => {
+                const v1 = 10, v2 = 20;
+                const t1 = Math.floor(Math.random()*3)+2;
+                const t2 = Math.floor(Math.random()*3)+1;
+                const s1 = v1 * t1; const s2 = v2 * t2;
+                const v_avg = ((s1 + s2) / (t1 + t2)).toFixed(2);
+                return { q: `Первый путь ${s1} м пройден со скоростью ${v1} м/с, второй участок ${s2} м — со скоростью ${v2} м/с. Найти Vср.`, a: parseFloat(v_avg), unit: "м/с (до 2 знаков)" };
+            }
+        }
+    };
+
+    function newTask() {
+        let attempts = 0;
+        let task;
+        // Генерируем, пока не найдем уникальную задачу по тексту вопроса
+        do {
+            task = taskBank[episode].generate();
+            attempts++;
+        } while (solvedHistory.has(task.q) && attempts < 30);
+
+        solvedHistory.add(task.q);
+        currentTask = task;
+        document.getElementById('p-text').innerText = task.q;
+        document.getElementById('p-form').innerText = `Нужно указать: ${task.unit}`;
+        document.getElementById('ans').value = '';
+        document.getElementById('message').innerText = "";
+        setTimeout(() => document.getElementById('ans').focus(), 10);
+    }
+
+    function check() {
+        if (!gameActive || waitingForNext) return;
+        const val = document.getElementById('ans').value;
+        if (!val) return;
+        const userA = parseFloat(val);
+
+        if (Math.abs(userA - currentTask.a) <= 0.05) {
+            score += 20; solvedInEpisode++;
+            timeLeft += 45;
+            updateUI();
+            document.getElementById('message').innerText = "Верно! Энергия +45с";
+            document.getElementById('message').style.color = "#00ff88";
+            
+            if (solvedInEpisode >= tasksPerEpisode) winEpisode();
+            else setTimeout(newTask, 800);
+        } else {
+            document.getElementById('game-container').classList.add('shake');
+            document.getElementById('message').innerText = "Ошибка в расчетах!";
+            document.getElementById('message').style.color = "#ff4d4d";
+            setTimeout(() => document.getElementById('game-container').classList.remove('shake'), 400);
+        }
+    }
+
+    function winEpisode() {
+        gameActive = false; waitingForNext = true;
+        document.getElementById('flask-box').classList.add('flask-full');
+        document.getElementById('main-btn').innerText = "ПЕРЕЙТИ ДАЛЬШЕ";
+        document.getElementById('main-btn').style.background = "#00ff88";
+    }
+
+    function nextEpisode() {
+        episode++;
+        if (episode > 5) {
+            alert("Поздравляю! Лаборатория пройдена. Ваш результат: " + score);
+            location.reload(); return;
+        }
+        solvedInEpisode = 0; gameActive = true; waitingForNext = false;
+        solvedHistory.clear();
+        document.getElementById('flask-box').classList.remove('flask-full');
+        document.getElementById('main-btn').innerText = "Проверить расчеты";
+        document.getElementById('main-btn').style.background = "var(--gold)";
+        const titles = ["", "Равномерное движение", "Единицы СИ", "Путь и время", "Ускорение", "Средняя скорость"];
+        document.getElementById('level-name').innerText = `Уровень ${episode}: ${titles[episode]}`;
+        updateUI();
+        newTask();
+    }
+
+    function updateUI() {
+        document.getElementById('score').innerText = score;
+        document.getElementById('liquid').style.height = (solvedInEpisode / tasksPerEpisode) * 100 + "%";
+    }
+
+    function handleButtonClick() {
+        if (waitingForNext) nextEpisode();
+        else check();
+    }
+
+    function useHint() {
+        if (timeLeft > 40 && gameActive) {
+            timeLeft -= 40;
+            document.getElementById('ans').value = currentTask.a;
+        }
+    }
+
+    function skipTask() {
+        if (timeLeft > 70 && gameActive) {
+            timeLeft -= 70;
+            newTask();
+        }
+    }
+
+    setInterval(() => {
+        if (gameActive && timeLeft > 0) {
+            timeLeft--;
+            document.getElementById('timer').innerText = timeLeft;
+        } else if (gameActive && timeLeft <= 0) {
+            gameActive = false;
+            alert("Время вышло! Ваш финальный счет: " + score);
+            location.reload();
+        }
+    }, 1000);
+
+    window.onload = newTask;
+</script>
+</body>
+</html>
